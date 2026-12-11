@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiriman — scheduled family remittance on Stellar</title>
+<meta name="description" content="Lock the full amount once; the contract releases a fixed tranche to your family every period. Soroban testnet demo.">
+<style>
+  :root{--bg:#0d1420;--card:#16202f;--line:#26354a;--text:#e8eef6;--muted:#93a5bb;--accent:#ffb340;--accent2:#3ddc97;--danger:#ff6b6b}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+  main{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:2rem;margin:.2em 0 .1em}
+  h1 .dot{color:var(--accent)}
+  .tag{color:var(--muted);margin-top:0}
+  .badge{display:inline-block;background:#3a2c10;color:var(--accent);border:1px solid #6b5218;border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:600}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:16px 0}
+  .card h2{margin:.1em 0 .6em;font-size:1.1rem}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .wallet{flex:1 1 260px;background:#101a29;border:1px solid var(--line);border-radius:10px;padding:12px}
+  .wallet b{display:block}
+  .addr{font-family:ui-monospace,monospace;font-size:.72rem;color:var(--muted);word-break:break-all}
+  .bal{font-size:1.3rem;font-weight:700;color:var(--accent2)}
+  label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 4px}
+  input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:#101a29;color:var(--text);font-size:1rem}
+  button{background:var(--accent);color:#1a1206;border:0;border-radius:10px;padding:12px 18px;font-weight:700;font-size:1rem;cursor:pointer;width:100%;margin-top:14px}
+  button:disabled{opacity:.45;cursor:wait}
+  button.small{width:auto;padding:8px 14px;font-size:.9rem;margin-top:8px}
+  button.ghost{background:transparent;color:var(--danger);border:1px solid var(--danger)}
+  button.claim{background:var(--accent2);color:#06231a}
+  .sched{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#101a29}
+  .sched .head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .pill{font-size:.75rem;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--muted)}
+  .pill.live{color:var(--accent2);border-color:var(--accent2)}
+  .pill.done{color:var(--muted)}
+  .bar{height:8px;background:#223149;border-radius:99px;overflow:hidden;margin:8px 0}
+  .bar i{display:block;height:100%;background:var(--accent)}
+  .muted{color:var(--muted);font-size:.9rem}
+  a{color:var(--accent)}
+  #log{font-family:ui-monospace,monospace;font-size:.78rem;white-space:pre-wrap;word-break:break-all;color:var(--muted);max-height:220px;overflow:auto}
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .steps div{background:#101a29;border:1px solid var(--line);border-radius:10px;padding:12px}
+  .steps b{color:var(--accent)}
+</style>
+<script type="importmap">
+{"imports":{"@stellar/stellar-sdk":"https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@17.5.0/+esm"}}
+</script>
+</head>
+<body>
+<main>
+  <span class="badge">Stellar testnet demo — no real money</span>
+  <h1>Kiriman<span class="dot">.</span></h1>
+  <p class="tag"><i>Kiriman</i> is Indonesian for “the money sent home”. For people who work far
+  from their family — truck drivers, migrant workers, sailors — Kiriman locks the full amount
+  upfront in a Soroban vault and releases a fixed tranche to the family every period.
+  The family claims whenever they want. Even if the sender is on the road with no signal,
+  this week's money is already there.</p>
+
+  <div class="steps">
+    <div><b>1. Lock once</b><br>The sender funds the whole schedule upfront — e.g. 100 XLM every week × 4.</div>
+    <div><b>2. Released on schedule</b><br>Each period's tranche becomes claimable automatically. No one has to remember.</div>
+    <div><b>3. Family claims anytime</b><br>Released money belongs to the family. Cancelling only refunds what hasn't been released yet.</div>
+  </div>
+
+  <section class="card">
+    <h2>Demo wallets</h2>
+    <p class="muted">No extension needed. This page creates two testnet wallets in your browser
+    (sender + family) and funds them from Friendbot. Keys never leave your device; testnet XLM has no value.</p>
+    <div class="row">
+      <div class="wallet"><b>👷 Sender (you, on the road)</b><span class="bal" id="senderBal">…</span> XLM<div class="addr" id="senderAddr"></div></div>
+      <div class="wallet"><b>🏠 Family (at home)</b><span class="bal" id="familyBal">…</span> XLM<div class="addr" id="familyAddr"></div></div>
+    </div>
+    <button id="fundBtn" class="small">Fund demo wallets (Friendbot)</button>
+    <button id="resetBtn" class="small ghost">Reset demo wallets</button>
+  </section>
+
+  <section class="card">
+    <h2>New kiriman schedule</h2>
+    <label>Amount per period (XLM)</label>
+    <input id="amount" type="number" min="0.1" step="0.1" value="10">
+    <label>Every</label>
+    <select id="period">
+      <option value="60" selected>1 minute (demo speed)</option>
+      <option value="3600">1 hour</option>
+      <option value="86400">1 day</option>
+      <option value="604800">1 week (the real kiriman)</option>
+    </select>
+    <label>Number of periods</label>
+    <input id="periods" type="number" min="1" max="52" step="1" value="4">
+    <p class="muted" id="totalLine"></p>
+    <button id="createBtn">Lock it in the vault</button>
+  </section>
+
+  <section class="card">
+    <h2>Schedules on-chain</h2>
+    <p class="muted">Live from contract
+      <a href="https://stellar.expert/explorer/testnet/contract/CB5P3PG7P6BY4YRNKBDWLBJGIEVNPUHOPG5ZQEOSMXM65VZRKZO6KOZ5" target="_blank" rel="noopener">CB5P3PG7…KOZ5</a>
+      on Stellar testnet. <button id="refreshBtn" class="small" style="margin:0">Refresh</button></p>
+    <div id="schedules"><p class="muted">Loading…</p></div>
+  </section>
+
+  <section class="card">
+    <h2>Activity</h2>
+    <div id="log"></div>
+  </section>
+
+  <p class="muted">Built for Stellar Hacks: Full Orbit. Contract: Soroban (Rust), any SEP-41 token
+  (XLM here, USDC works the same). Source + tests in the repo README.</p>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
